@@ -1,0 +1,9 @@
+BlendLink is distributed as two independent programs.
+
+Blender add-on (blender/) and its Python tests: GPL-3.0-or-later.
+See blender/COPYING for the complete license.
+
+Unity package (unity/), C# tests, documentation and supporting files: MIT.
+See unity/LICENSE.md for the complete license.
+
+Copyright (c) 2026 Akiftest and contributors.

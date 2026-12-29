@@ -1,0 +1,10 @@
+{
+  "name": "BlendLink.Editor",
+  "rootNamespace": "BlendLink",
+  "references": [
+    "BlendLink.Runtime"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ]
+}

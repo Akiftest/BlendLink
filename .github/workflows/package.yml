@@ -1,0 +1,37 @@
+name: Package BlendLink
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check Python sources and installer contents
+        run: |
+          python3 -m py_compile blender/blendlink.py tests/blender_test.py
+          python3 tools/package.py
+          cd dist && sha256sum -c SHA256SUMS.txt
+
+  release:
+    if: github.repository == 'Akiftest/BlendLink' && github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release BlendLink v0.1.0')
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 tools/package.py
+      - name: Publish the two installers and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0 --target "$GITHUB_SHA" --title "BlendLink 0.1.0" \
+            --notes-file RELEASE.md dist/BlendLink-Blender-0.1.0.zip \
+            dist/com.akiftest.blendlink-0.1.0.tgz dist/SHA256SUMS.txt

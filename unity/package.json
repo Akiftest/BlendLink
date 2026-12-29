@@ -1,0 +1,16 @@
+{
+  "name": "com.akiftest.blendlink",
+  "displayName": "BlendLink",
+  "version": "0.1.0",
+  "unity": "6000.0",
+  "description": "Live, local mesh updates from Blender to the Unity Editor.",
+  "license": "MIT",
+  "author": {
+    "name": "Akiftest"
+  },
+  "dependencies": {
+    "com.unity.modules.physics": "1.0.0",
+    "com.unity.modules.imgui": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0"
+  }
+}

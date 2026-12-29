@@ -5,7 +5,7 @@ Move, rotate or scale linked objects in Unity and see the change in Blender. Two
 Save both scenes and stop the existing link. Install both archives below without extracting them.
 
 1. **Blender** — Open **Edit → Preferences → Add-ons → Install from Disk**, select `BlendLink-Blender-0.2.0.zip`, enable BlendLink and restart Blender.
-2. **Unity** — Open **Window → Package Manager → + → Install package from tarball** and select `com.akiftest.blendlink-0.2.0.tgz`.
+2. **Unity** — Open **Window → Package Manager → + → Install package from tarball** and select `BlendLink-Unity-0.2.0.tgz`.
 3. **Connect** — Open **Tools → BlendLink**, choose **Start new link and copy path**. In Blender, press **N**, choose **BlendLink**, select your collection and click **Connect from Clipboard**.
 4. **Opt in** — Check **Send Unity transforms to Blender** in Unity. Clear it any time for one-way sync. Blender also has an **Allow Unity transforms** switch.
 
@@ -17,4 +17,4 @@ Save both scenes and stop the existing link. Install both archives below without
 
 Tested with Blender 5.2.2 LTS and 5.3.0 against Unity 6000.6.3f1 on Windows. Only linked object transforms travel back to Blender. Use Unity Edit Mode and Blender Object Mode. Save both scenes to keep your work. Live edits do not share Undo history.
 
-[Setup and limits](https://github.com/Akiftest/BlendLink/blob/v0.2.0/README.md) · [Checks and benchmarks](https://github.com/Akiftest/BlendLink/blob/v0.2.0/tests/README.md)
+[Setup and limits](https://github.com/Akiftest/BlendLink#readme) · [Checks and benchmarks](https://github.com/Akiftest/BlendLink/blob/v0.2.0/tests/README.md)

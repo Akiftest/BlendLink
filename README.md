@@ -13,7 +13,7 @@ Download both named assets from [the release](https://github.com/Akiftest/BlendL
 | Application | File | Steps |
 | --- | --- | --- |
 | Blender | [BlendLink-Blender-0.2.0.zip](https://github.com/Akiftest/BlendLink/releases/download/v0.2.0/BlendLink-Blender-0.2.0.zip) | **Edit → Preferences → Add-ons**. Open the top-right menu, choose **Install from Disk**, select the ZIP and enable **BlendLink**. |
-| Unity | [com.akiftest.blendlink-0.2.0.tgz](https://github.com/Akiftest/BlendLink/releases/download/v0.2.0/com.akiftest.blendlink-0.2.0.tgz) | Open **Window → Package Manager**, then **+ → Install package from tarball**. Choose the TGZ and wait for compilation. |
+| Unity | [BlendLink-Unity-0.2.0.tgz](https://github.com/Akiftest/BlendLink/releases/download/v0.2.0/BlendLink-Unity-0.2.0.tgz) | Open **Window → Package Manager**, then **+ → Install package from tarball**. Choose the TGZ and wait for compilation. |
 
 For a Git-based Unity install, use **Install package from git URL** with the following URL.
 

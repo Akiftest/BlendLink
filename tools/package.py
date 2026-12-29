@@ -35,7 +35,7 @@ with zipfile.ZipFile(blender_file) as archive:
     for name, data in contents.items():
         assert archive.read(name) == data
 
-tarball = output / f"com.akiftest.blendlink-{version}.tgz"
+tarball = output / f"BlendLink-Unity-{version}.tgz"
 expected = {}
 for f in sorted(unity.rglob("*"), key=lambda p: p.as_posix()):
     assert not f.is_symlink()

@@ -34,7 +34,7 @@ jobs:
         run: |
           gh release create v0.2.0 --target "$GITHUB_SHA" --title "BlendLink 0.2.0" \
             --notes-file RELEASE.md dist/BlendLink-Blender-0.2.0.zip \
-            dist/com.akiftest.blendlink-0.2.0.tgz dist/SHA256SUMS.txt
+            dist/BlendLink-Unity-0.2.0.tgz dist/SHA256SUMS.txt
       - name: Verify both public downloads against the build
         env:
           GH_TOKEN: ${{ github.token }}

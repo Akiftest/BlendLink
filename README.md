@@ -1,25 +1,27 @@
 # BlendLink
 
-Move a platform in Blender. See it move in Unity. Edit the mesh, add a bevel or change the material without exporting another FBX.
+Block out a platform in Blender, line it up with a jump in Unity, then keep modeling at the new location in Blender. No FBX export needed.
 
-[**Download BlendLink 0.1.0**](https://github.com/Akiftest/BlendLink/releases/tag/v0.1.0) · [Test instructions](tests/README.md) · [Report an issue](https://github.com/Akiftest/BlendLink/issues)
+[**Download BlendLink 0.2.0**](https://github.com/Akiftest/BlendLink/releases/tag/v0.2.0) · [Test instructions](tests/README.md) · [Report an issue](https://github.com/Akiftest/BlendLink/issues)
 
-BlendLink connects a Blender add-on to a Unity Editor window on the same computer. It sends changes in one direction, from Blender to Unity, while both apps are in use. No server, account or network port is needed.
+BlendLink connects a Blender add-on to a Unity Editor window on the same computer. Blender sends live mesh edits to Unity. Turn on two-way transforms to move, rotate and scale linked objects from either editor. No server, account or network port is needed.
 
 ## Install
 
-Download both named assets from [the release](https://github.com/Akiftest/BlendLink/releases/tag/v0.1.0). Keep the files compressed. GitHub's automatic source archives contain the development tree.
+Download both named assets from [the release](https://github.com/Akiftest/BlendLink/releases/tag/v0.2.0). Keep the files compressed. GitHub's automatic source archives contain the development tree.
 
 | Application | File | Steps |
 | --- | --- | --- |
-| Blender | [BlendLink-Blender-0.1.0.zip](https://github.com/Akiftest/BlendLink/releases/download/v0.1.0/BlendLink-Blender-0.1.0.zip) | **Edit → Preferences → Add-ons**. Open the top-right menu, choose **Install from Disk**, select the ZIP and enable **BlendLink**. |
-| Unity | [com.akiftest.blendlink-0.1.0.tgz](https://github.com/Akiftest/BlendLink/releases/download/v0.1.0/com.akiftest.blendlink-0.1.0.tgz) | Open **Window → Package Manager**, then **+ → Install package from tarball**. Choose the TGZ and wait for compilation. |
+| Blender | [BlendLink-Blender-0.2.0.zip](https://github.com/Akiftest/BlendLink/releases/download/v0.2.0/BlendLink-Blender-0.2.0.zip) | **Edit → Preferences → Add-ons**. Open the top-right menu, choose **Install from Disk**, select the ZIP and enable **BlendLink**. |
+| Unity | [com.akiftest.blendlink-0.2.0.tgz](https://github.com/Akiftest/BlendLink/releases/download/v0.2.0/com.akiftest.blendlink-0.2.0.tgz) | Open **Window → Package Manager**, then **+ → Install package from tarball**. Choose the TGZ and wait for compilation. |
 
 For a Git-based Unity install, use **Install package from git URL** with the following URL.
 
 ```text
-https://github.com/Akiftest/BlendLink.git?path=/unity#v0.1.0
+https://github.com/Akiftest/BlendLink.git?path=/unity#v0.2.0
 ```
+
+**Upgrading from v0.1.0?** Save both scenes, stop the link and update both packages. Restart Blender after replacing the add-on. Keep existing IDs, the Unity root and generated assets. Start a new link with the same Blender scene and collection. If either side is still on v0.1.0, syncing continues from Blender to Unity only.
 
 ## Make your first edit
 
@@ -32,6 +34,18 @@ https://github.com/Akiftest/BlendLink.git?path=/unity#v0.1.0
 
 **Try a small collection first.** BlendLink creates its own root. It won't adopt an existing FBX import by name. Keep a checkpoint before using a production scene. Use one Blender source per link and one collection scope per source scene. Changing the scope can deactivate objects outside it.
 
+## Place objects in either editor
+
+**Two-way transforms are off by default.** In Unity, open **Tools → BlendLink** and check **Send Unity transforms to Blender**. In Blender, leave **Allow Unity transforms** on in the BlendLink sidebar. Keep both editors open and Blender objects in Object Mode. Select a linked child in Unity and move it one unit along Y. With the default Blender unit scale, it moves one unit along Z in Blender.
+
+- **Go back to one-way sync** by clearing the Unity checkbox. Blender can also block incoming edits by clearing **Allow Unity transforms**. Enabling the feature starts tracking new changes from the current placement. It will not send old placements as a batch.
+- **Make an exception** by enabling **Keep Unity Transform** on an object's **Blend Link Object** component before moving it. That placement stays in Unity in both modes. Its mesh and materials still update. Turn it off and use **Resend All** to restore Blender's placement.
+- **Move the whole level locally** by moving the Unity root. Only local transforms of directly linked children can travel back. Unity-only objects, the root, archived objects and reparented children are excluded from the return path.
+- **During a drag**, one change is in flight at a time. The latest placement follows the reply. If both editors change the same transform before Blender accepts it, Blender's placement wins. Edits to different objects can continue.
+- **Protected objects** include Blender meshes in Edit Mode, linked data, overrides, animation data, constraints, delta transforms or transform locks. Zero or near-zero scales, unsupported parenting and local shear are skipped. A skipped placement returns to Blender's value.
+
+Save your work before connecting. Incoming changes are applied directly without a shared Undo history. Save the .blend file after positioning objects from Unity.
+
 ## What updates
 
 | Blender edit | Unity result |
@@ -43,7 +57,7 @@ https://github.com/Akiftest/BlendLink.git?path=/unity#v0.1.0
 | Change a basic material | Opaque base color, metallic, roughness converted to smoothness, optional PNG or JPEG wired directly to Principled Base Color |
 | Resize a mesh with generated boxes enabled | BlendLink's own BoxCollider follows the mesh bounds. Existing custom colliders are left alone |
 
-Blender controls linked names, transforms and meshes. Keep linked objects directly under the generated root. Existing gameplay components stay on the object. To keep custom Unity materials, enable **Keep Unity Materials** on its Blend Link Object component before replacing the assigned materials.
+Blender controls linked names and meshes. Transforms follow the settings above. Keep linked objects directly under the generated root. Existing gameplay components stay on the object. To keep custom Unity materials, enable **Keep Unity Materials** on its Blend Link Object component before replacing the assigned materials.
 
 ## Stop, reconnect and recover
 
@@ -56,13 +70,25 @@ Blender controls linked names, transforms and meshes. Keep linked objects direct
 
 ## Scope and testing
 
-Tested on Windows with Blender **5.2.2 LTS** and **5.3.0**, and Unity **6000.6.3f1** using the Built-in Render Pipeline. Both Blender versions passed replay in Unity. A concurrent Blender 5.3 and Unity run also checked eight successive updates, including save/reopen and reconnect. See [how to reproduce](tests/README.md). GitHub Actions validates packaging separately.
+Tested on Windows with Blender **5.2.2 LTS** and **5.3.0**, and Unity **6000.6.3f1** using the Built-in Render Pipeline. Both Blender versions passed the eight-step forward replay and the eleven-step live transform test with Unity. The new receiver also replayed v0.1.0 snapshots. See [how to reproduce](tests/README.md). GitHub Actions validates packaging separately.
 
-- This first release is for static meshes in Edit Mode. It does not transfer rigs, animation clips, cameras, lights, arbitrary shader graphs, baked lighting or Unity changes back to Blender.
+- This release is for static meshes in Unity Edit Mode. Only position, rotation and scale travel back to Blender. Mesh edits, object creation, removal, renames and materials flow from Blender to Unity. Rigs, animation clips, cameras, lights, arbitrary shader graphs and baked lighting are outside the current scope.
 - Hierarchies are flattened below the root. Sheared transforms and instanced geometry may need to be applied or realized in Blender. Edit Mode previews the cage and approximates split normals.
 - The material reader uses the first Principled BSDF. It cannot bake procedural textures. Use **Keep Unity Materials** for custom shaders. Other render pipelines have not been tested.
 - Large edits can stall either editor. The sender checks for changes about every 80 ms. Transfer time depends on geometry size and editor load. Limits include 10,000 objects, 2 million mesh corners or triangles per object, 256 material slots, 32 MiB per image, 16 MiB per manifest and 256 MiB of distinct changed mesh files per update.
 - The receiver marks scenes dirty. Live changes are not an Undo transaction. Removing a mesh deactivates the linked object and keeps its components so restoring it with the same ID can reactivate it.
+
+## Performance
+
+Blender 5.3.0 on Windows, median of three benchmark runs. Times cover the indicated Blender operation only. Editor scheduling, file transfer to Unity and Unity rendering can add latency.
+
+| Operation | v0.1.0 | v0.2.0 |
+| --- | ---: | ---: |
+| Pack a 32,512-corner sphere in Object Mode | 120.74 ms | 7.48 ms |
+| Move one cube and send a 500-object snapshot | 21.96 ms | 12.69 ms |
+| Scan 500 unchanged objects | 17.72 ms | 6.83 ms |
+
+The new exporter reads mesh data in bulk with Blender's bundled NumPy, evaluates shared materials once per snapshot and skips JSON encoding for unchanged scenes. Unity sends only changed transforms. [Reproduce the benchmark](tests/README.md#performance).
 
 ## Development
 

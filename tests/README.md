@@ -35,3 +35,46 @@ Each step calls the actual Blender sender tick and Unity receiver poll. The test
 | 6 | Remove the duplicate from the selected collection |
 | 7 | Restore the duplicate and import a PNG |
 | 8 | Delete it, save and reopen the scene, reconnect and reject malformed metadata |
+
+## Two-way transforms
+
+Copy `tests/BlendLinkRoundTrip.cs` into the disposable project's `Assets/Editor/` directory. From the repository root, launch Blender against a fresh folder under that project.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python tests/roundtrip.py -- /path/to/BlendLab/Round
+```
+
+In the next 120 seconds, invoke `BlendLinkRoundTrip.Run("Round")` in that Unity Editor with a clean active scene. For example, put the following method in a temporary static class inside the test project's Editor folder before running Blender and choose **Tests → BlendLink round trip**.
+
+```cs
+[UnityEditor.MenuItem("Tests/BlendLink round trip")]
+public static void RunRoundTrip() => BlendLinkRoundTrip.Run("Round");
+```
+
+The test uses synchronous handshakes to exercise the sending and receiving methods directly. Both editors should report `BLENDLINK ROUNDTRIP PASS`. This is independent of clipboard input and UI timer scheduling.
+
+| Steps | Checks |
+| --- | --- |
+| 1–3 | Default off, no pre-enable export, root offset, scene units, parent offset, rotation, scale, locks, drag coalescing and feedback prevention |
+| 4–6 | Per-object placement override, one-way restoration and Blender's receive switch |
+| 7–9 | Re-enable, same-object conflict and an unrelated edit while an update is pending |
+| 10–11 | Final placement and cancellation when switching off |
+
+Run the Blender-only safety and bulk mesh checks separately.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python tests/blender_safety.py
+```
+
+These cover foreign scenes, stale revisions, duplicate IDs, bad quaternions, malformed numbers, replayed tokens, constrained meshes, Edit Mode, singular scales and per-corner checks of a two-material mesh with and without UVs.
+
+## Performance
+
+Save the previous add-on's source as a separate file, then run both versions against the same generated objects.
+
+```sh
+git show v0.1.0:blender/blendlink.py > baseline.py
+blender -b --factory-startup --python-exit-code 1 --python tests/benchmark.py -- baseline.py
+```
+
+Run three times and compare the median of each column across runs. Each run warms up once per operation, then measures 11 mesh packs and 31 iterations each of the move and unchanged scans. It asserts byte-identical geometry for the two versions. The move includes a view-layer update and writing scene metadata to a temporary local folder. This benchmark excludes Unity import, editor timers and network storage.

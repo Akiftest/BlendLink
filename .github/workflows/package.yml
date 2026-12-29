@@ -12,12 +12,12 @@ jobs:
           persist-credentials: false
       - name: Check Python sources and installer contents
         run: |
-          python3 -m py_compile blender/blendlink.py tests/blender_test.py
+          python3 -m py_compile blender/blendlink.py tests/*.py
           python3 tools/package.py
           cd dist && sha256sum -c SHA256SUMS.txt
 
   release:
-    if: github.repository == 'Akiftest/BlendLink' && github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release BlendLink v0.1.0')
+    if: github.repository == 'Akiftest/BlendLink' && github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release BlendLink v0.2.0')
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -32,6 +32,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.1.0 --target "$GITHUB_SHA" --title "BlendLink 0.1.0" \
-            --notes-file RELEASE.md dist/BlendLink-Blender-0.1.0.zip \
-            dist/com.akiftest.blendlink-0.1.0.tgz dist/SHA256SUMS.txt
+          gh release create v0.2.0 --target "$GITHUB_SHA" --title "BlendLink 0.2.0" \
+            --notes-file RELEASE.md dist/BlendLink-Blender-0.2.0.zip \
+            dist/com.akiftest.blendlink-0.2.0.tgz dist/SHA256SUMS.txt
+      - name: Verify both public downloads against the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.2.0 --dir "$RUNNER_TEMP/released"
+          cmp dist/SHA256SUMS.txt "$RUNNER_TEMP/released/SHA256SUMS.txt"
+          cd "$RUNNER_TEMP/released" && sha256sum -c SHA256SUMS.txt

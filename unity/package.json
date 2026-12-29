@@ -1,9 +1,9 @@
 {
   "name": "com.akiftest.blendlink",
   "displayName": "BlendLink",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "unity": "6000.0",
-  "description": "Live, local mesh updates from Blender to the Unity Editor.",
+  "description": "Live Blender mesh updates with optional two-way transform sync in the Unity Editor.",
   "license": "MIT",
   "author": {
     "name": "Akiftest"

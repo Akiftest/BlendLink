@@ -3,10 +3,10 @@
 bl_info = {
     "name": "BlendLink",
     "author": "Akiftest and contributors",
-    "version": (0, 1, 0),
+    "version": (0, 2, 0),
     "blender": (5, 2, 0),
     "location": "3D View > Sidebar > BlendLink",
-    "description": "Send live mesh edits to a local Unity Editor",
+    "description": "Live Unity mesh updates and optional two-way transform editing",
     "category": "Import-Export",
 }
 
@@ -21,6 +21,8 @@ import uuid
 
 import bpy
 import bmesh
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
 from bpy.app.handlers import persistent
 
 KEY = "_blendlink_id"
@@ -60,6 +62,28 @@ def store(folder, raw, suffix):
     return tag
 
 
+def bulk_geometry(mesh, buf, count, triangles, slots):
+    # Read contiguous RNA buffers and pack directly into the existing BLM1 layout.
+    def read(collection, name, size, dtype=np.float32):
+        values = np.empty(len(collection) * size, dtype=dtype)
+        collection.foreach_get(name, values)
+        return values.reshape((-1, size))
+
+    vertices = np.frombuffer(buf, dtype="<f4", offset=16, count=count*8).reshape((-1, 8))
+    indices = read(mesh.loops, "vertex_index", 1, np.int32).ravel()
+    coords = read(mesh.vertices, "co", 3)
+    vertices[:, :3] = coords[indices][:, (0, 2, 1)]
+    vertices[:, 3:6] = read(mesh.corner_normals, "vector", 3)[:, (0, 2, 1)]
+    uv = mesh.uv_layers.active
+    if uv:
+        vertices[:, 6:] = read(uv.data, "uv", 2)
+    faces = np.frombuffer(buf, dtype="<u4", offset=16 + count*32).reshape((-1, 4))
+    faces[:, :3] = read(triangles, "loops", 3, np.int32)[:, (0, 2, 1)]
+    if slots > 1:
+        faces[:, 3] = np.minimum(read(triangles, "material_index", 1, np.int32).ravel(), slots-1)
+    return buf
+
+
 def geometry(mesh):
     # Corner vertices preserve seams, split normals and per-face materials.
     mesh.calc_loop_triangles()
@@ -69,6 +93,8 @@ def geometry(mesh):
         raise ValueError("Split this mesh into smaller objects: " + mesh.name)
     buf = bytearray(16 + VERTEX.size * len(loops) + FACE.size * len(tris))
     struct.pack_into("<4sIII", buf, 0, b"BLM1", len(loops), len(tris), slots)
+    if len(loops) >= 128:
+        return bulk_geometry(mesh, buf, len(loops), tris, slots)
     uv = mesh.uv_layers.active
     normals = mesh.corner_normals
     off = 16
@@ -135,6 +161,45 @@ def material(mat, link):
     return data
 
 
+def decode_transform(row, unit):
+    def numbers(name, size):
+        values = row.get(name)
+        if not isinstance(values, list) or len(values) != size or not all(
+                type(v) in (float, int) and -1e12 <= v <= 1e12 for v in values):
+            raise ValueError("Invalid Unity transform")
+        return values
+
+    x, z, y = numbers("p", 3)
+    i, k, j, w = numbers("q", 4)
+    a, c, b = numbers("s", 3)
+    if abs(i*i + j*j + k*k + w*w - 1) > 0.002:
+        raise ValueError("Invalid Unity rotation")
+    if min(abs(a), abs(b), abs(c)) < 1e-8:
+        return None
+    return Matrix.LocRotScale(Vector((x, y, z)) / unit,
+                              Quaternion((w, -i, -j, -k)).normalized(),
+                              Vector((a, b, c)) / unit)
+
+
+def depth(obj):
+    count = 0
+    while obj.parent:
+        count += 1
+        obj = obj.parent
+    return count
+
+
+def editable(obj):
+    return (obj.type == 'MESH' and obj.mode == 'OBJECT' and not obj.library
+            and not obj.override_library and not obj.constraints and not obj.animation_data
+            and (not obj.parent or obj.parent_type == 'OBJECT')
+            and not any(obj.lock_location) and not any(obj.lock_rotation)
+            and not any(obj.lock_scale) and not (obj.lock_rotations_4d and obj.lock_rotation_w)
+            and not any(obj.delta_location) and not any(obj.delta_rotation_euler)
+            and tuple(obj.delta_scale) == (1, 1, 1)
+            and tuple(obj.delta_rotation_quaternion) == (1, 0, 0, 0))
+
+
 class Link:
     def __init__(self, folder, scene, collection=None, textures=True):
         self.folder = Path(folder.strip().strip('"')).resolve()
@@ -147,6 +212,12 @@ class Link:
         self.cache = {}
         self.images = {}
         self.owners = {}
+        self.names = {}
+        self.unit = 1.0
+        self.revision = None
+        self.allow = getattr(bpy.context.window_manager, 'blendlink_allow', True)
+        self.reply = ""
+        self.rejected = 0
         self.dirty = set()
         self.pending = True
         self.all_dirty = True
@@ -180,6 +251,76 @@ class Link:
             self.skipped.add(image.name)
             return ""
 
+    def receive(self):
+        """Consume only transforms based on our current snapshot, once per token."""
+        if not self.allow or not self.revision:
+            return False
+        path = self.folder / "transforms.json"
+        try:
+            with path.open("rb") as stream:
+                size = os.fstat(stream.fileno()).st_size
+                if size > 8 * 1024 * 1024:
+                    raise ValueError("Unity transform request exceeds 8 MiB")
+                raw = stream.read(size)
+        except FileNotFoundError:
+            return False
+        packet = json.loads(raw)
+        if not isinstance(packet, dict) or packet.get("version") != 1 or (
+                packet.get("source") != self.source or packet.get("revision") != self.revision):
+            return False
+        token = packet.get("token")
+        if not isinstance(token, str) or not ID.fullmatch(token) or token == self.reply:
+            return False
+        entries = packet.get("changes")
+        if not isinstance(entries, list) or not 1 <= len(entries) <= 10000:
+            raise ValueError("Invalid Unity change count")
+        # Validate the entire batch before touching any Blender data.
+        desired = {}
+        for row in entries:
+            key = row.get("id") if isinstance(row, dict) else None
+            if not isinstance(key, str) or not ID.fullmatch(key) or key in desired:
+                raise ValueError("Invalid Unity object ID")
+            desired[key] = decode_transform(row, self.unit)
+
+        layer = bpy.context.view_layer
+        group = self.collection or self.scene.collection
+        targets = {}
+        for key in desired:
+            obj = layer.objects.get(self.names.get(key, ""))
+            if (obj and obj.get(KEY) == key and obj.session_uid == self.owners.get(key)
+                    and obj.name in group.all_objects and editable(obj)):
+                targets[obj] = desired[key]
+
+        # Apply parents first. Refuse singular or sheared local matrices.
+        accepted = 0
+        level = None
+        for obj in sorted(targets, key=depth):
+            current = depth(obj)
+            if level is not None and current > level:
+                layer.update()
+            level = current
+            goal = targets[obj]
+            if goal is None:
+                continue
+            if obj.parent:
+                parent = obj.parent.matrix_world @ obj.matrix_parent_inverse
+                try:
+                    goal = parent.inverted() @ goal
+                except ValueError:
+                    continue
+            rebuilt = Matrix.LocRotScale(*goal.decompose())
+            if any(abs(a - b) > 1e-5 * max(1.0, abs(a))
+                   for row, other in zip(goal, rebuilt) for a, b in zip(row, other)):
+                continue
+            obj.matrix_basis = goal
+            accepted += 1
+        if accepted:
+            layer.update()
+        self.reply = token
+        self.rejected = len(desired) - accepted
+        self.pending = True
+        return True
+
     def changes(self, graph):
         self.pending = True
         for update in graph.updates:
@@ -198,10 +339,20 @@ class Link:
         self.skipped.clear()
         scene = self.scene
         group = self.collection or scene.collection
+        visible = bpy.context.view_layer.objects
         objects = [o for o in group.all_objects if o.type == 'MESH'
-                   and not o.library and o.name in bpy.context.view_layer.objects]
+                   and not o.library and o.name in visible]
         # A duplicate inherits custom properties. Give the original priority.
         objects.sort(key=lambda o: (self.owners.get(o.get(KEY)) != o.session_uid, o.session_uid))
+        # A shared material need only be evaluated once per snapshot.
+        surfaces = {}
+
+        def surface(mat):
+            if mat not in surfaces:
+                surfaces[mat] = material(mat, self)
+            return surfaces[mat]
+
+        names = {}
         seen = set()
         rows = []
         updated = {}
@@ -212,6 +363,7 @@ class Link:
                 key = uuid.uuid4().hex
                 obj[KEY] = key
             seen.add(key)
+            names[key] = obj.name
             self.owners[key] = obj.session_uid
             evaluated = obj.evaluated_get(graph)
             mesh = evaluated.data
@@ -225,9 +377,9 @@ class Link:
                 tag = self.cache[key]
             updated[key] = tag
             slots = obj.material_slots if obj.mode == 'EDIT' else evaluated.material_slots
-            mats = [material(slot.material, self) for slot in slots]
+            mats = [surface(slot.material) for slot in slots]
             if not mats:
-                mats.append(material(None, self))
+                mats.append(surface(None))
             p, q, s = evaluated.matrix_world.decompose()
             rows.append(dict(id=key, name=obj.name, mesh=tag, materials=mats,
                              p=[p.x*unit, p.z*unit, p.y*unit],
@@ -236,16 +388,19 @@ class Link:
         rows.sort(key=lambda row: row["id"])
         if len(rows) > 10000:
             raise ValueError("Select a collection with at most 10,000 mesh objects.")
-        packet = dict(version=1, source=self.source, objects=rows)
-        signature = encode(packet)
-        if force or signature != self.last:
-            packet["revision"] = uuid.uuid4().hex
-            raw = encode(packet)
+        packet = dict(version=1, source=self.source, objects=rows,
+                      acceptsTransforms=self.allow, reply=self.reply, rejected=self.rejected)
+        if force or packet != self.last:
+            revision = uuid.uuid4().hex
+            raw = encode(dict(revision=revision, **packet))
             if len(raw) > 16 * 1024 * 1024:
                 raise ValueError("Scene metadata exceeds 16 MiB. Use a smaller collection.")
             atomic(self.folder / "scene.json", raw)
-            self.last = signature
+            self.revision = revision
+            self.last = packet
             self.written += 1
+        self.names = names
+        self.unit = unit
         self.cache = updated
         self.pending = self.all_dirty = False
         self.dirty.clear()
@@ -279,9 +434,20 @@ def tick():
     try:
         if bpy.context.scene != session.scene:
             raise ValueError("Scene changed. Connect again.")
+        allow = bpy.context.window_manager.blendlink_allow
+        if session.allow != allow:
+            session.allow = allow
+            session.pending = True
+        count = None
+        # Publish Blender edits before checking the base revision of a Unity edit.
         if session.pending or time.monotonic() - session.last_poll > 0.75:
             count = session.send(bpy.context.evaluated_depsgraph_get())
+        if session.receive():
+            count = session.send(bpy.context.evaluated_depsgraph_get())
+        if count is not None:
             status = f"{count} meshes | Update {session.written}"
+            if session.rejected:
+                status += f" | {session.rejected} protected"
             if session.skipped:
                 status += f" | {len(session.skipped)} skipped images"
             if status != message:
@@ -360,6 +526,7 @@ class BLENDLINK_PT_panel(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         wm = context.window_manager
+        layout.prop(wm, "blendlink_allow")
         if session:
             layout.label(text="Live to Unity", icon='LINKED')
             layout.label(text=message)
@@ -387,6 +554,9 @@ def register():
         bpy.utils.register_class(cls)
     bpy.types.WindowManager.blendlink_collection = bpy.props.PointerProperty(
         name="Collection", type=bpy.types.Collection)
+    bpy.types.WindowManager.blendlink_allow = bpy.props.BoolProperty(
+        name="Allow Unity transforms", default=True,
+        description="Accept moves, rotations and scale when enabled in the linked Unity editor")
     bpy.types.WindowManager.blendlink_textures = bpy.props.BoolProperty(
         name="Send base color images", default=True)
     for handlers, fn in hooks:
@@ -400,6 +570,7 @@ def unregister():
         if fn in handlers:
             handlers.remove(fn)
     del bpy.types.WindowManager.blendlink_collection
+    del bpy.types.WindowManager.blendlink_allow
     del bpy.types.WindowManager.blendlink_textures
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

@@ -11,7 +11,7 @@ using UnityEngine.SceneManagement;
 
 namespace BlendLink
 {
-    public sealed class Receiver
+    public sealed partial class Receiver
     {
         public string Source { get; private set; }
         public string Revision { get; private set; }
@@ -30,8 +30,10 @@ namespace BlendLink
         {
             folder = Path.GetFullPath(directory);
             scene = SceneManager.GetActiveScene();
+            outbound = Path.Combine(folder, "transforms.json");
             boxes = createBoxes;
             Directory.CreateDirectory(folder);
+            if (File.Exists(Path.Combine(folder, "blendlink-v1"))) CancelPending();
             File.WriteAllText(Path.Combine(folder, "blendlink-v1"), "BlendLink local exchange, version 1");
         }
 
@@ -132,7 +134,8 @@ namespace BlendLink
         public bool ApplyFile(string path, bool force = false)
         {
             CheckScene();
-            var packet = Protocol.Read(path);
+            var packet = Protocol.Read(path, force ? null : Revision);
+            if (packet == null) return false;
             if (Source == null) Bind(packet.source);
             if (packet.source != Source) throw new InvalidOperationException("Source scene changed. Start a new link.");
             if (!force && packet.revision == Revision) return false;
@@ -181,15 +184,7 @@ namespace BlendLink
                 }
                 var tr = link.transform;
                 if (tr.name != item.name) tr.name = item.name;
-                var p = item.p;
-                var q = item.q;
-                var s = item.s;
-                var position = new Vector3(p[0], p[1], p[2]);
-                var rotation = new Quaternion(q[0], q[1], q[2], q[3]);
-                var scale = new Vector3(s[0], s[1], s[2]);
-                if (!tr.localPosition.Equals(position)) tr.localPosition = position;
-                if (tr.localRotation != rotation) tr.localRotation = rotation;
-                if (!tr.localScale.Equals(scale)) tr.localScale = scale;
+                ApplyPose(link, item, packet, force);
                 if (!link.TryGetComponent<MeshFilter>(out var mf)) mf = link.gameObject.AddComponent<MeshFilter>();
                 if (force || link.geometry != item.mesh || !mf.sharedMesh)
                 {
@@ -208,8 +203,9 @@ namespace BlendLink
                     link.geometry = item.mesh;
                 }
                 if (!link.TryGetComponent<MeshRenderer>(out var mr)) mr = link.gameObject.AddComponent<MeshRenderer>();
-                string keys = string.Join(",", item.materials.Select(m => m.key));
-                if (!link.keepUnityMaterials && (force || keys != link.materialKeys || mr.sharedMaterials.Length == 0))
+                string keys = item.materials.Length == 1 ? item.materials[0].key :
+                    string.Join(",", item.materials.Select(m => m.key));
+                if (!link.keepUnityMaterials && (force || keys != link.materialKeys || !mr.sharedMaterial))
                 {
                     mr.sharedMaterials = item.materials.Select(m => materials[m.key]).ToArray();
                     link.materialKeys = keys;
@@ -228,12 +224,14 @@ namespace BlendLink
             {
                 if (present.Contains(pair.Key) || !pair.Value) continue;
                 var link = pair.Value;
+                tracked.Remove(pair.Key);
                 Archived++;
                 if (link.archived) continue;
                 link.wasActive = link.gameObject.activeSelf;
                 link.gameObject.SetActive(false);
                 link.archived = true;
             }
+            CompleteSnapshot(packet);
             Count = packet.objects.Length;
             Revision = packet.revision;
             EditorSceneManager.MarkSceneDirty(scene);

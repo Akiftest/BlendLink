@@ -14,6 +14,10 @@ namespace BlendLink
         public int version;
         public string revision, source;
         public Item[] objects;
+        // Optional v1 extensions. Older senders stay one-way.
+        public bool acceptsTransforms;
+        public string reply;
+        public int rejected;
     }
 
     [Serializable] public sealed class Item
@@ -45,11 +49,21 @@ namespace BlendLink
             return data != null && data.Length == size && Array.TrueForAll(data, float.IsFinite);
         }
 
-        public static Snapshot Read(string path)
+        public static Snapshot Read(string path, string knownRevision = null)
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             Require(stream.Length <= 16 * 1024 * 1024, "Scene metadata exceeds 16 MiB.");
             using var reader = new StreamReader(stream, Encoding.UTF8);
+            // Check a small prefix on timestamp fallback polls. Older senders put revision last.
+            if (knownRevision != null)
+            {
+                string prefix = "{\"revision\":\"" + knownRevision + "\",";
+                var buffer = new char[prefix.Length];
+                if (reader.ReadBlock(buffer, 0, buffer.Length) == buffer.Length && new string(buffer) == prefix)
+                    return null;
+                reader.DiscardBufferedData();
+                stream.Position = 0;
+            }
             var data = JsonUtility.FromJson<Snapshot>(reader.ReadToEnd());
             Require(data != null && data.version == 1 && Id.IsMatch(data.revision ?? "") &&
                     Id.IsMatch(data.source ?? "") && data.objects != null && data.objects.Length <= 10000,
